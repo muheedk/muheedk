@@ -1,0 +1,45 @@
+# Checkmarx SAST Configuration
+# Integrated via Harness pipeline or standalone CLI
+
+project:
+  name: ECommerce-Microservices
+  team: /CxServer/SP/Organization/Platform
+
+scan:
+  preset: ASA_Premium  # Preset for .NET applications
+  configuration: Default Configuration
+  incremental: true    # Incremental scan for faster feedback
+  
+source:
+  include:
+    - "microservices/src/**/*.cs"
+    - "microservices/src/**/*.csproj"
+  exclude:
+    - "microservices/tests/**"
+    - "microservices/**/bin/**"
+    - "microservices/**/obj/**"
+    - "microservices/**/Migrations/**"
+    - "**/node_modules/**"
+
+# Vulnerability thresholds (fail pipeline if exceeded)
+thresholds:
+  high: 0       # No high vulnerabilities allowed
+  medium: 5     # Max 5 medium vulnerabilities
+  low: 20       # Max 20 low vulnerabilities
+
+# Report settings
+report:
+  format: pdf
+  output: checkmarx-report.pdf
+
+# Integration with bug tracking
+bug_tracker:
+  type: JIRA
+  url: ${JIRA_URL}
+  project: ECOM
+  issue_type: Bug
+  assignee: ${JIRA_ASSIGNEE}
+  priorities:
+    High: Critical
+    Medium: Major
+    Low: Minor

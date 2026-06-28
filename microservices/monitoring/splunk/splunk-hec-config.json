@@ -1,0 +1,21 @@
+{
+  "description": "Splunk HTTP Event Collector (HEC) configuration for .NET microservices",
+  "note": "Configure Serilog.Sinks.Splunk in each service to send structured logs to Splunk",
+  "hec_endpoint": "https://splunk.company.com:8088/services/collector",
+  "indexes": {
+    "main": "ecommerce_main",
+    "errors": "ecommerce_errors",
+    "metrics": "ecommerce_metrics"
+  },
+  "source_types": {
+    "order_service": "ecommerce:order-service",
+    "inventory_service": "ecommerce:inventory-service",
+    "notification_service": "ecommerce:notification-service",
+    "api_gateway": "ecommerce:api-gateway"
+  },
+  "fields": {
+    "environment": "${ENVIRONMENT}",
+    "cluster": "${CLUSTER_NAME}",
+    "namespace": "${NAMESPACE}"
+  }
+}

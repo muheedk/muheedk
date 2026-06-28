@@ -1,0 +1,62 @@
+# Black Duck (Synopsys Detect) Configuration
+# Software Composition Analysis (SCA) for open-source vulnerability detection
+
+detect:
+  project:
+    name: ECommerce-Microservices
+    version: "1.0.0"
+    tier: 1  # Critical application
+
+  scan:
+    mode: INTELLIGENT  # Full analysis with dependency resolution
+    source_path: ./microservices
+
+  # Detector configuration
+  detectors:
+    nuget:
+      enabled: true
+      packages_config: true
+      project_inspector: true
+    docker:
+      enabled: true
+      image_inspector: true
+
+  # Policy configuration
+  policy:
+    check:
+      fail_on_severities:
+        - CRITICAL
+        - HIGH
+      fail_on_policy_violation: true
+
+  # Component/license governance
+  license_policy:
+    allowed_licenses:
+      - MIT
+      - Apache-2.0
+      - BSD-2-Clause
+      - BSD-3-Clause
+      - ISC
+    restricted_licenses:
+      - GPL-2.0
+      - GPL-3.0
+      - AGPL-3.0
+    unknown_license_action: REVIEW
+
+  # Report configuration
+  report:
+    formats:
+      - PDF
+      - CSV
+    risk_report: true
+    notices_report: true
+
+  # Notification settings
+  notifications:
+    email:
+      - security-team@company.com
+    webhook:
+      url: ${SLACK_WEBHOOK_URL}
+      on_events:
+        - POLICY_VIOLATION
+        - NEW_VULNERABILITY

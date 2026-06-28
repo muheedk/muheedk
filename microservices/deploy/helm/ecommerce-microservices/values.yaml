@@ -1,0 +1,102 @@
+# Default values for ecommerce-microservices
+
+global:
+  environment: production
+  registry: ecommerceacr.azurecr.io
+  imagePullPolicy: IfNotPresent
+  namespace: ecommerce
+
+# Kafka configuration
+kafka:
+  bootstrapServers: "kafka-cluster-kafka-bootstrap.kafka.svc.cluster.local:9092"
+
+# Splunk configuration
+splunk:
+  hecUrl: "https://splunk-hec.monitoring.svc.cluster.local:8088"
+  index: "ecommerce_main"
+
+# AppDynamics configuration
+appdynamics:
+  enabled: true
+  controllerHost: ""  # Set via --set or secrets
+  applicationName: "ECommerce-Microservices"
+  accountName: ""     # Set via --set or secrets
+
+# Service configurations
+orderService:
+  name: order-service
+  replicaCount: 3
+  image:
+    repository: order-service
+    tag: latest
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPU: 70
+
+inventoryService:
+  name: inventory-service
+  replicaCount: 3
+  image:
+    repository: inventory-service
+    tag: latest
+  kafka:
+    groupId: "inventory-service-group"
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPU: 70
+
+notificationService:
+  name: notification-service
+  replicaCount: 2
+  image:
+    repository: notification-service
+    tag: latest
+  kafka:
+    groupId: "notification-service-group"
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 400m
+      memory: 512Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPU: 70
+
+apiGateway:
+  name: api-gateway
+  replicaCount: 2
+  image:
+    repository: api-gateway
+    tag: latest
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  service:
+    type: LoadBalancer
+    port: 80
