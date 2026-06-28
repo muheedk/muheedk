@@ -39,8 +39,13 @@ public class InMemoryInventoryRepository : IInventoryRepository
 
     public Task UpsertAsync(InventoryItem item)
     {
-        _locks.GetOrAdd(item.ProductId, _ => new object());
-        _inventory[item.ProductId] = item;
+        var lockObj = _locks.GetOrAdd(item.ProductId, _ => new object());
+
+        lock (lockObj)
+        {
+            _inventory[item.ProductId] = item;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -79,6 +84,9 @@ public class InMemoryInventoryRepository : IInventoryRepository
 
         lock (lockObj)
         {
+            if (item.QuantityReserved < quantity)
+                return Task.FromResult(false);
+
             item.QuantityAvailable += quantity;
             item.QuantityReserved -= quantity;
             item.LastUpdated = DateTime.UtcNow;

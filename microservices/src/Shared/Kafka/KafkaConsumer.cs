@@ -101,15 +101,13 @@ public class KafkaConsumer : IKafkaConsumer, IDisposable
                 }
                 else
                 {
-                    // All retries exhausted — log critical and pause before retrying
-                    // Do NOT commit: on restart, this message will be reprocessed
+                    // All retries exhausted — stop consuming to prevent offset advancement.
+                    // The uncommitted offset ensures redelivery on consumer restart.
                     _logger.LogCritical(
                         "Message from {Topic} at offset {Offset} failed after {MaxRetries} retries. " +
-                        "Not committing offset — message will be reprocessed on restart.",
+                        "Stopping consumer to prevent data loss. Message will be reprocessed on restart.",
                         topic, consumeResult.Offset.Value, MaxRetries);
-
-                    // Back off before retrying to avoid tight failure loops
-                    await Task.Delay(RetryDelayMs * MaxRetries * 2, cancellationToken);
+                    break;
                 }
             }
         }

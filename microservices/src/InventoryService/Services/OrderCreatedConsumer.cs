@@ -40,23 +40,10 @@ public class OrderCreatedConsumer : BackgroundService
         var reservedItems = new List<(Guid ProductId, int Quantity)>();
         var failedItems = new List<(Guid ProductId, string Reason)>();
 
+        // Phase 1: Attempt all reservations (no events published yet)
         foreach (var item in orderEvent.Items)
         {
             var reserved = await _repository.ReserveStockAsync(item.ProductId, item.Quantity);
-
-            var reservedEvent = new InventoryReservedEvent
-            {
-                OrderId = orderEvent.OrderId,
-                ProductId = item.ProductId,
-                QuantityReserved = item.Quantity,
-                IsSuccessful = reserved,
-                FailureReason = reserved ? null : "Insufficient stock"
-            };
-
-            await _producer.ProduceAsync(
-                KafkaTopics.InventoryReserved,
-                orderEvent.OrderId.ToString(),
-                reservedEvent);
 
             if (reserved)
                 reservedItems.Add((item.ProductId, item.Quantity));
@@ -64,19 +51,15 @@ public class OrderCreatedConsumer : BackgroundService
                 failedItems.Add((item.ProductId, "Insufficient stock"));
         }
 
-        // Determine order status
+        // Phase 2: Determine order status and rollback if needed
         OrderStatus status;
         if (failedItems.Count == 0)
         {
             status = OrderStatus.Confirmed;
         }
-        else if (reservedItems.Count == 0)
-        {
-            status = OrderStatus.Failed;
-        }
         else
         {
-            // Partial failure: rollback all reserved items (compensating transaction)
+            // Any failure means full rollback of all reserved items
             status = OrderStatus.Failed;
             foreach (var (productId, quantity) in reservedItems)
             {
@@ -85,8 +68,29 @@ public class OrderCreatedConsumer : BackgroundService
                     "Rolled back reservation of {Quantity} units for product {ProductId} (order {OrderId})",
                     quantity, productId, orderEvent.OrderId);
             }
+            reservedItems.Clear();
         }
 
+        // Phase 3: Publish reservation events (only after final state is known)
+        foreach (var item in orderEvent.Items)
+        {
+            var isReserved = status == OrderStatus.Confirmed;
+            var reservedEvent = new InventoryReservedEvent
+            {
+                OrderId = orderEvent.OrderId,
+                ProductId = item.ProductId,
+                QuantityReserved = isReserved ? item.Quantity : 0,
+                IsSuccessful = isReserved,
+                FailureReason = isReserved ? null : "Insufficient stock — order rolled back"
+            };
+
+            await _producer.ProduceAsync(
+                KafkaTopics.InventoryReserved,
+                orderEvent.OrderId.ToString(),
+                reservedEvent);
+        }
+
+        // Phase 4: Publish order completion event
         var completedEvent = new OrderCompletedEvent
         {
             OrderId = orderEvent.OrderId,
