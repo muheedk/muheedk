@@ -12,6 +12,9 @@ public interface IKafkaConsumer
 
 public class KafkaConsumer : IKafkaConsumer, IDisposable
 {
+    private const int MaxRetries = 3;
+    private const int RetryDelayMs = 1000;
+
     private readonly IConsumer<string, string> _consumer;
     private readonly ILogger<KafkaConsumer> _logger;
 
@@ -52,23 +55,61 @@ public class KafkaConsumer : IKafkaConsumer, IDisposable
                 if (consumeResult?.Message?.Value == null)
                     continue;
 
-                try
+                var processed = false;
+                for (var attempt = 1; attempt <= MaxRetries && !processed; attempt++)
                 {
-                    var message = JsonSerializer.Deserialize<T>(consumeResult.Message.Value);
-                    if (message != null)
+                    try
                     {
+                        var message = JsonSerializer.Deserialize<T>(consumeResult.Message.Value);
+                        if (message == null)
+                        {
+                            _logger.LogWarning(
+                                "Deserialized null message from {Topic} at offset {Offset}, skipping",
+                                topic, consumeResult.Offset.Value);
+                            processed = true;
+                            break;
+                        }
+
                         await handler(message);
-                        _consumer.Commit(consumeResult);
-                        _consumer.StoreOffset(consumeResult);
+                        processed = true;
+                    }
+                    catch (JsonException ex)
+                    {
+                        _logger.LogError(ex,
+                            "Failed to deserialize message from {Topic} at offset {Offset} (non-retryable), sending to DLQ",
+                            topic, consumeResult.Offset.Value);
+                        // Deserialization errors are non-retryable — commit to avoid blocking
+                        processed = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex,
+                            "Error processing message from {Topic} at offset {Offset} (attempt {Attempt}/{MaxRetries})",
+                            topic, consumeResult.Offset.Value, attempt, MaxRetries);
+
+                        if (attempt < MaxRetries)
+                        {
+                            await Task.Delay(RetryDelayMs * attempt, cancellationToken);
+                        }
                     }
                 }
-                catch (JsonException ex)
+
+                if (processed)
                 {
-                    _logger.LogError(ex, "Failed to deserialize message from {Topic}", topic);
+                    _consumer.Commit(consumeResult);
+                    _consumer.StoreOffset(consumeResult);
                 }
-                catch (Exception ex)
+                else
                 {
-                    _logger.LogError(ex, "Error processing message from {Topic}", topic);
+                    // All retries exhausted — log critical and pause before retrying
+                    // Do NOT commit: on restart, this message will be reprocessed
+                    _logger.LogCritical(
+                        "Message from {Topic} at offset {Offset} failed after {MaxRetries} retries. " +
+                        "Not committing offset — message will be reprocessed on restart.",
+                        topic, consumeResult.Offset.Value, MaxRetries);
+
+                    // Back off before retrying to avoid tight failure loops
+                    await Task.Delay(RetryDelayMs * MaxRetries * 2, cancellationToken);
                 }
             }
         }

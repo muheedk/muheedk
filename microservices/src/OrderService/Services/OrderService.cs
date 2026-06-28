@@ -38,6 +38,7 @@ public class OrderService : IOrderService
         {
             OrderId = orderId,
             CustomerId = request.CustomerId,
+            CustomerEmail = request.CustomerEmail,
             TotalAmount = totalAmount,
             Items = request.Items.Select(i => new OrderItem
             {

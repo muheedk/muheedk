@@ -37,7 +37,8 @@ public class OrderCreatedConsumer : BackgroundService
         _logger.LogInformation("Processing order {OrderId} with {ItemCount} items",
             orderEvent.OrderId, orderEvent.Items.Count);
 
-        var allReserved = true;
+        var reservedItems = new List<(Guid ProductId, int Quantity)>();
+        var failedItems = new List<(Guid ProductId, string Reason)>();
 
         foreach (var item in orderEvent.Items)
         {
@@ -57,16 +58,42 @@ public class OrderCreatedConsumer : BackgroundService
                 orderEvent.OrderId.ToString(),
                 reservedEvent);
 
-            if (!reserved) allReserved = false;
+            if (reserved)
+                reservedItems.Add((item.ProductId, item.Quantity));
+            else
+                failedItems.Add((item.ProductId, "Insufficient stock"));
         }
 
-        // Publish order completion event
+        // Determine order status
+        OrderStatus status;
+        if (failedItems.Count == 0)
+        {
+            status = OrderStatus.Confirmed;
+        }
+        else if (reservedItems.Count == 0)
+        {
+            status = OrderStatus.Failed;
+        }
+        else
+        {
+            // Partial failure: rollback all reserved items (compensating transaction)
+            status = OrderStatus.Failed;
+            foreach (var (productId, quantity) in reservedItems)
+            {
+                await _repository.ReleaseStockAsync(productId, quantity);
+                _logger.LogInformation(
+                    "Rolled back reservation of {Quantity} units for product {ProductId} (order {OrderId})",
+                    quantity, productId, orderEvent.OrderId);
+            }
+        }
+
         var completedEvent = new OrderCompletedEvent
         {
             OrderId = orderEvent.OrderId,
             CustomerId = orderEvent.CustomerId,
+            CustomerEmail = orderEvent.CustomerEmail,
             TotalAmount = orderEvent.TotalAmount,
-            Status = allReserved ? OrderStatus.Confirmed : OrderStatus.Failed
+            Status = status
         };
 
         await _producer.ProduceAsync(
