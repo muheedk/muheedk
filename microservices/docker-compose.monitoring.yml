@@ -2,6 +2,10 @@ version: '3.8'
 
 # Extended compose for monitoring stack (Splunk + AppDynamics mock)
 # Usage: docker-compose -f docker-compose.yml -f docker-compose.monitoring.yml up
+#
+# Required environment variables (create a .env file or export before running):
+#   SPLUNK_PASSWORD   - Splunk admin password (min 8 chars)
+#   SPLUNK_HEC_TOKEN  - HTTP Event Collector token (UUID format)
 
 services:
   # ============================================
@@ -16,8 +20,8 @@ services:
       - "8089:8089"   # Splunk Management
     environment:
       SPLUNK_START_ARGS: --accept-license
-      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:-SplunkDev123!}
-      SPLUNK_HEC_TOKEN: ${SPLUNK_HEC_TOKEN:-00000000-0000-0000-0000-000000000000}
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:?Set SPLUNK_PASSWORD in .env or environment}
+      SPLUNK_HEC_TOKEN: ${SPLUNK_HEC_TOKEN:?Set SPLUNK_HEC_TOKEN in .env or environment}
     volumes:
       - splunk-data:/opt/splunk/var
     networks:
@@ -31,7 +35,7 @@ services:
       - splunk
     environment:
       SPLUNK_START_ARGS: --accept-license
-      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:-SplunkDev123!}
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:?Set SPLUNK_PASSWORD in .env or environment}
       SPLUNK_STANDALONE_URL: splunk:9997
     volumes:
       - /var/lib/docker/containers:/var/lib/docker/containers:ro

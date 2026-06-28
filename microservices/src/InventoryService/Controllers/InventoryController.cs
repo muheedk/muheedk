@@ -37,8 +37,12 @@ public class InventoryController : ControllerBase
 
     [HttpPut("{productId:guid}/stock")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> UpdateStock(Guid productId, [FromBody] UpdateInventoryRequest request)
     {
+        if (request.Quantity <= 0)
+            return BadRequest(new { error = "Quantity must be a positive integer." });
+
         await _inventoryService.UpdateStockAsync(productId, request.Quantity);
         return NoContent();
     }

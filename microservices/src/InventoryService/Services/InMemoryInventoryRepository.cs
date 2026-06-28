@@ -6,6 +6,7 @@ namespace InventoryService.Services;
 public class InMemoryInventoryRepository : IInventoryRepository
 {
     private readonly ConcurrentDictionary<Guid, InventoryItem> _inventory = new();
+    private readonly ConcurrentDictionary<Guid, object> _locks = new();
 
     public InMemoryInventoryRepository()
     {
@@ -19,7 +20,10 @@ public class InMemoryInventoryRepository : IInventoryRepository
         };
 
         foreach (var product in products)
+        {
             _inventory[product.ProductId] = product;
+            _locks[product.ProductId] = new object();
+        }
     }
 
     public Task<InventoryItem?> GetByProductIdAsync(Guid productId)
@@ -35,21 +39,51 @@ public class InMemoryInventoryRepository : IInventoryRepository
 
     public Task UpsertAsync(InventoryItem item)
     {
+        _locks.GetOrAdd(item.ProductId, _ => new object());
         _inventory[item.ProductId] = item;
         return Task.CompletedTask;
     }
 
     public Task<bool> ReserveStockAsync(Guid productId, int quantity)
     {
+        if (quantity <= 0)
+            return Task.FromResult(false);
+
         if (!_inventory.TryGetValue(productId, out var item))
             return Task.FromResult(false);
 
-        if (item.QuantityAvailable < quantity)
+        var lockObj = _locks.GetOrAdd(productId, _ => new object());
+
+        lock (lockObj)
+        {
+            if (item.QuantityAvailable < quantity)
+                return Task.FromResult(false);
+
+            item.QuantityAvailable -= quantity;
+            item.QuantityReserved += quantity;
+            item.LastUpdated = DateTime.UtcNow;
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> ReleaseStockAsync(Guid productId, int quantity)
+    {
+        if (quantity <= 0)
             return Task.FromResult(false);
 
-        item.QuantityAvailable -= quantity;
-        item.QuantityReserved += quantity;
-        item.LastUpdated = DateTime.UtcNow;
+        if (!_inventory.TryGetValue(productId, out var item))
+            return Task.FromResult(false);
+
+        var lockObj = _locks.GetOrAdd(productId, _ => new object());
+
+        lock (lockObj)
+        {
+            item.QuantityAvailable += quantity;
+            item.QuantityReserved -= quantity;
+            item.LastUpdated = DateTime.UtcNow;
+        }
+
         return Task.FromResult(true);
     }
 }

@@ -23,7 +23,13 @@ public class OrdersController : ControllerBase
     public async Task<IActionResult> CreateOrder([FromBody] CreateOrderRequest request)
     {
         if (request.Items.Count == 0)
-            return BadRequest("Order must contain at least one item");
+            return BadRequest(new { error = "Order must contain at least one item." });
+
+        if (string.IsNullOrWhiteSpace(request.CustomerEmail))
+            return BadRequest(new { error = "CustomerEmail is required." });
+
+        if (request.Items.Any(i => i.Quantity <= 0))
+            return BadRequest(new { error = "All item quantities must be positive." });
 
         _logger.LogInformation("Creating order for customer {CustomerId}", request.CustomerId);
 

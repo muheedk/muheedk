@@ -4,6 +4,7 @@ public record OrderCreatedEvent
 {
     public Guid OrderId { get; init; }
     public Guid CustomerId { get; init; }
+    public string CustomerEmail { get; init; } = string.Empty;
     public List<OrderItem> Items { get; init; } = new();
     public decimal TotalAmount { get; init; }
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
