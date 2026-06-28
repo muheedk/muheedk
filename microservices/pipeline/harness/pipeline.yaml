@@ -1,0 +1,323 @@
+pipeline:
+  name: ECommerce-Microservices-Pipeline
+  identifier: ecommerce_microservices_pipeline
+  projectIdentifier: ecommerce_project
+  orgIdentifier: default
+  tags:
+    environment: production
+    team: platform
+
+  properties:
+    ci:
+      codebase:
+        connectorRef: github_connector
+        repoName: muheedk/muheedk
+        build: <+input>
+
+  stages:
+    # ============================================
+    # Stage 1: Build & Unit Tests
+    # ============================================
+    - stage:
+        name: Build and Test
+        identifier: build_and_test
+        type: CI
+        spec:
+          cloneCodebase: true
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_connector
+              namespace: harness-builds
+          execution:
+            steps:
+              - step:
+                  type: RestoreCacheGCS
+                  name: Restore NuGet Cache
+                  identifier: restore_cache
+                  spec:
+                    connectorRef: gcs_connector
+                    bucket: harness-cache
+                    key: nuget-{{ checksum "microservices/**/*.csproj" }}
+                    archiveFormat: Tar
+
+              - step:
+                  type: Run
+                  name: Restore Dependencies
+                  identifier: restore_deps
+                  spec:
+                    connectorRef: docker_connector
+                    image: mcr.microsoft.com/dotnet/sdk:8.0
+                    shell: Sh
+                    command: |
+                      cd microservices
+                      dotnet restore ECommerceMicroservices.sln
+
+              - step:
+                  type: Run
+                  name: Build Solution
+                  identifier: build_solution
+                  spec:
+                    connectorRef: docker_connector
+                    image: mcr.microsoft.com/dotnet/sdk:8.0
+                    shell: Sh
+                    command: |
+                      cd microservices
+                      dotnet build ECommerceMicroservices.sln -c Release --no-restore
+
+              - step:
+                  type: Run
+                  name: Run Unit Tests
+                  identifier: run_tests
+                  spec:
+                    connectorRef: docker_connector
+                    image: mcr.microsoft.com/dotnet/sdk:8.0
+                    shell: Sh
+                    command: |
+                      cd microservices
+                      dotnet test --no-build -c Release \
+                        --collect:"XPlat Code Coverage" \
+                        --results-directory ./TestResults \
+                        --logger "trx;LogFileName=test-results.trx"
+                    reports:
+                      type: JUnit
+                      spec:
+                        paths:
+                          - "microservices/TestResults/**/*.trx"
+
+              - step:
+                  type: SaveCacheGCS
+                  name: Save NuGet Cache
+                  identifier: save_cache
+                  spec:
+                    connectorRef: gcs_connector
+                    bucket: harness-cache
+                    key: nuget-{{ checksum "microservices/**/*.csproj" }}
+                    sourcePaths:
+                      - /root/.nuget/packages
+                    archiveFormat: Tar
+
+    # ============================================
+    # Stage 2: Security Scans
+    # ============================================
+    - stage:
+        name: Security Scans
+        identifier: security_scans
+        type: CI
+        spec:
+          cloneCodebase: true
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_connector
+              namespace: harness-builds
+          execution:
+            steps:
+              - parallel:
+                  - step:
+                      type: Run
+                      name: SonarQube Analysis
+                      identifier: sonar_scan
+                      spec:
+                        connectorRef: docker_connector
+                        image: mcr.microsoft.com/dotnet/sdk:8.0
+                        shell: Sh
+                        command: |
+                          dotnet tool install --global dotnet-sonarscanner
+                          export PATH="$PATH:/root/.dotnet/tools"
+                          cd microservices
+                          dotnet sonarscanner begin \
+                            /k:"ecommerce-microservices" \
+                            /d:sonar.host.url="${SONAR_HOST_URL}" \
+                            /d:sonar.token="${SONAR_TOKEN}" \
+                            /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml"
+                          dotnet build -c Release
+                          dotnet test --collect:"XPlat Code Coverage;Format=opencover"
+                          dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
+                        envVariables:
+                          SONAR_HOST_URL: <+secrets.getValue("sonar_host_url")>
+                          SONAR_TOKEN: <+secrets.getValue("sonar_token")>
+
+                  - step:
+                      type: Run
+                      name: Checkmarx SAST Scan
+                      identifier: checkmarx_scan
+                      spec:
+                        connectorRef: docker_connector
+                        image: checkmarx/cx-flow:latest
+                        shell: Sh
+                        command: |
+                          java -jar /app/cx-flow.jar \
+                            --scan \
+                            --cx-project="ECommerce-Microservices" \
+                            --cx-team="/CxServer/SP/Org" \
+                            --app="ECommerceMicroservices" \
+                            --f="./microservices/src"
+                        envVariables:
+                          CHECKMARX_BASE_URL: <+secrets.getValue("checkmarx_url")>
+                          CHECKMARX_CLIENT_SECRET: <+secrets.getValue("checkmarx_secret")>
+                          CX_FLOW_BUG_TRACKER: NONE
+
+                  - step:
+                      type: Run
+                      name: Black Duck SCA Scan
+                      identifier: blackduck_scan
+                      spec:
+                        connectorRef: docker_connector
+                        image: blackducksoftware/detect:latest
+                        shell: Sh
+                        command: |
+                          bash <(curl -s -L https://detect.synopsys.com/detect9.sh) \
+                            --blackduck.url="${BLACKDUCK_URL}" \
+                            --blackduck.api.token="${BLACKDUCK_TOKEN}" \
+                            --detect.project.name="ECommerce-Microservices" \
+                            --detect.project.version.name="1.0.0" \
+                            --detect.source.path="./microservices"
+                        envVariables:
+                          BLACKDUCK_URL: <+secrets.getValue("blackduck_url")>
+                          BLACKDUCK_TOKEN: <+secrets.getValue("blackduck_token")>
+
+    # ============================================
+    # Stage 3: Build & Push Docker Images
+    # ============================================
+    - stage:
+        name: Build Docker Images
+        identifier: build_docker
+        type: CI
+        spec:
+          cloneCodebase: true
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_connector
+              namespace: harness-builds
+          execution:
+            steps:
+              - parallel:
+                  - step:
+                      type: BuildAndPushDockerRegistry
+                      name: Build Order Service
+                      identifier: build_order_service
+                      spec:
+                        connectorRef: acr_connector
+                        repo: <+pipeline.variables.acr_registry>/order-service
+                        tags:
+                          - <+pipeline.sequenceId>
+                          - latest
+                        dockerfile: microservices/src/OrderService/Dockerfile
+                        context: microservices
+
+                  - step:
+                      type: BuildAndPushDockerRegistry
+                      name: Build Inventory Service
+                      identifier: build_inventory_service
+                      spec:
+                        connectorRef: acr_connector
+                        repo: <+pipeline.variables.acr_registry>/inventory-service
+                        tags:
+                          - <+pipeline.sequenceId>
+                          - latest
+                        dockerfile: microservices/src/InventoryService/Dockerfile
+                        context: microservices
+
+                  - step:
+                      type: BuildAndPushDockerRegistry
+                      name: Build Notification Service
+                      identifier: build_notification_service
+                      spec:
+                        connectorRef: acr_connector
+                        repo: <+pipeline.variables.acr_registry>/notification-service
+                        tags:
+                          - <+pipeline.sequenceId>
+                          - latest
+                        dockerfile: microservices/src/NotificationService/Dockerfile
+                        context: microservices
+
+                  - step:
+                      type: BuildAndPushDockerRegistry
+                      name: Build API Gateway
+                      identifier: build_api_gateway
+                      spec:
+                        connectorRef: acr_connector
+                        repo: <+pipeline.variables.acr_registry>/api-gateway
+                        tags:
+                          - <+pipeline.sequenceId>
+                          - latest
+                        dockerfile: microservices/src/ApiGateway/Dockerfile
+                        context: microservices
+
+    # ============================================
+    # Stage 4: Deploy to Dev (Azure/OCP)
+    # ============================================
+    - stage:
+        name: Deploy to Dev
+        identifier: deploy_dev
+        type: Deployment
+        spec:
+          deploymentType: Kubernetes
+          service:
+            serviceRef: ecommerce_services
+          environment:
+            environmentRef: dev
+            infrastructureDefinitions:
+              - identifier: ocp_dev_cluster
+          execution:
+            steps:
+              - step:
+                  type: K8sRollingDeploy
+                  name: Rolling Deploy
+                  identifier: rolling_deploy
+                  spec:
+                    skipDryRun: false
+                    pruningEnabled: true
+            rollbackSteps:
+              - step:
+                  type: K8sRollingRollback
+                  name: Rollback
+                  identifier: rollback
+
+    # ============================================
+    # Stage 5: Deploy to Production (with Approval)
+    # ============================================
+    - stage:
+        name: Deploy to Production
+        identifier: deploy_prod
+        type: Deployment
+        spec:
+          deploymentType: Kubernetes
+          service:
+            serviceRef: ecommerce_services
+          environment:
+            environmentRef: production
+            infrastructureDefinitions:
+              - identifier: ocp_prod_cluster
+          execution:
+            steps:
+              - step:
+                  type: HarnessApproval
+                  name: Production Approval
+                  identifier: prod_approval
+                  spec:
+                    approvalMessage: "Approve deployment to Production?"
+                    approvers:
+                      userGroups:
+                        - platform_leads
+                      minimumCount: 1
+                    approverInputs: []
+              - step:
+                  type: K8sRollingDeploy
+                  name: Production Rolling Deploy
+                  identifier: prod_deploy
+                  spec:
+                    skipDryRun: false
+                    pruningEnabled: true
+            rollbackSteps:
+              - step:
+                  type: K8sRollingRollback
+                  name: Production Rollback
+                  identifier: prod_rollback
+
+  variables:
+    - name: acr_registry
+      type: String
+      value: ecommerceacr.azurecr.io

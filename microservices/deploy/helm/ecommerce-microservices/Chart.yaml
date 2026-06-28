@@ -1,0 +1,14 @@
+apiVersion: v2
+name: ecommerce-microservices
+description: Helm chart for E-Commerce Microservices deployed on Azure/OpenShift
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - microservices
+  - dotnet
+  - kafka
+  - ecommerce
+maintainers:
+  - name: Platform Team
+    email: platform@company.com

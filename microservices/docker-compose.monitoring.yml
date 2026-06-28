@@ -1,0 +1,46 @@
+version: '3.8'
+
+# Extended compose for monitoring stack (Splunk + AppDynamics mock)
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.monitoring.yml up
+
+services:
+  # ============================================
+  # Splunk for Centralized Logging
+  # ============================================
+  splunk:
+    image: splunk/splunk:latest
+    container_name: splunk
+    ports:
+      - "8000:8000"   # Splunk Web UI
+      - "8088:8088"   # HTTP Event Collector (HEC)
+      - "8089:8089"   # Splunk Management
+    environment:
+      SPLUNK_START_ARGS: --accept-license
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:-SplunkDev123!}
+      SPLUNK_HEC_TOKEN: ${SPLUNK_HEC_TOKEN:-00000000-0000-0000-0000-000000000000}
+    volumes:
+      - splunk-data:/opt/splunk/var
+    networks:
+      - microservices-net
+
+  # Splunk Universal Forwarder (collects logs from containers)
+  splunk-forwarder:
+    image: splunk/universalforwarder:latest
+    container_name: splunk-forwarder
+    depends_on:
+      - splunk
+    environment:
+      SPLUNK_START_ARGS: --accept-license
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:-SplunkDev123!}
+      SPLUNK_STANDALONE_URL: splunk:9997
+    volumes:
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    networks:
+      - microservices-net
+
+volumes:
+  splunk-data:
+
+networks:
+  microservices-net:
+    driver: bridge

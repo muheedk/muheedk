@@ -1,0 +1,37 @@
+{
+  "description": "AppDynamics .NET Core Agent Configuration",
+  "note": "Set these as environment variables in Kubernetes deployments or Docker containers",
+  "controller": {
+    "host": "${APPDYNAMICS_CONTROLLER_HOST}",
+    "port": 443,
+    "ssl": true,
+    "account": "${APPDYNAMICS_ACCOUNT_NAME}",
+    "accessKey": "${APPDYNAMICS_ACCOUNT_ACCESS_KEY}"
+  },
+  "application": {
+    "name": "ECommerce-Microservices",
+    "tiers": {
+      "order-service": {
+        "name": "OrderService",
+        "node_prefix": "order-service"
+      },
+      "inventory-service": {
+        "name": "InventoryService",
+        "node_prefix": "inventory-service"
+      },
+      "notification-service": {
+        "name": "NotificationService",
+        "node_prefix": "notification-service"
+      },
+      "api-gateway": {
+        "name": "ApiGateway",
+        "node_prefix": "api-gateway"
+      }
+    }
+  },
+  "analytics": {
+    "enabled": true,
+    "url": "${APPDYNAMICS_ANALYTICS_URL}",
+    "account": "${APPDYNAMICS_GLOBAL_ACCOUNT}"
+  }
+}
